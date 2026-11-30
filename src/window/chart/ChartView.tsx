@@ -576,7 +576,7 @@ export function ChartView(props: ChartViewProps) {
   // The focused pane exposes its live price/bar ratio to the Settings dialog.
   const probeOwner = {};
   createEffect(() => {
-    if (props.active) setActiveChartProbe(probeOwner, { scaleRatio: () => cx.liveScaleRatio(), alertTarget: cx.alertTarget });
+    if (props.active) setActiveChartProbe(probeOwner, { scaleRatio: () => cx.liveScaleRatio(), alertTarget: cx.alertTarget, executeRiskTrade: cx.executeRiskTrade });
     else clearActiveChartProbe(probeOwner);
   });
   onCleanup(() => clearActiveChartProbe(probeOwner));

@@ -94,6 +94,7 @@ export const SHORTCUT_SECTIONS: ShortcutSection[] = [
     title: "Trading",
     icon: "trade-connect-broker",
     items: [
+      { label: "Execute risk-based trade", combos: [k("Ctrl", "Shift", "Enter")] },
       { label: "Buy", combos: [k("Shift", "B"), k("Alt", "Shift", "B")], note: "In Bar Replay: opens the order ticket." },
       { label: "Sell", combos: [k("Shift", "S"), k("Alt", "Shift", "S")], note: "In Bar Replay: opens the order ticket." },
       { label: "Order ticket", combos: [k("Shift", "T")], note: "In Bar Replay." },

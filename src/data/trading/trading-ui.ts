@@ -117,6 +117,7 @@ const K = {
   reportView: "ot:replay-trading:view",
   presets: "ot:order-ticket:presets",
   slRisk: "ot:order-ticket:sl-enables-risk",
+  riskBudget: "ot:chart-risk-tool:budget",
   showPreview: "ot:order-ticket:show-preview",
   tab: "ot:order-ticket:tab",
   mode: "ot:order-ticket:mode",
@@ -147,6 +148,14 @@ function parsePresets(raw: string): OrderPreset[] {
 
 type TicketPrefs = { qty: string; orderType: OrderType; fields?: Record<string, string>; duration?: string };
 const DEFAULT_PREFS: TicketPrefs = { qty: "1", orderType: "market" };
+export type RiskBudget = { mode: "percent" | "cash"; value: string };
+const DEFAULT_RISK_BUDGET: RiskBudget = { mode: "percent", value: "1" };
+function parseRiskBudget(raw: string): RiskBudget {
+  const parsed = JSON.parse(raw) as Partial<RiskBudget> | null;
+  return parsed && (parsed.mode === "percent" || parsed.mode === "cash") && typeof parsed.value === "string"
+    ? { mode: parsed.mode, value: parsed.value }
+    : DEFAULT_RISK_BUDGET;
+}
 
 /** Decimals of a price step (0.01 → 2). */
 function decimalsOf(tick: number): number {
@@ -216,6 +225,7 @@ export const tradingUi = createRoot(() => {
   // Order presets and the ticket's ⋯ menu setting.
   const [presets, setPresets] = persisted<OrderPreset[]>(K.presets, { parse: parsePresets, default: [], sync: true });
   const [slEnablesRisk, setSlEnablesRisk] = persisted(K.slRisk, { parse: (raw) => raw === "true", default: false, sync: true });
+  const [riskBudget, setRiskBudget] = persisted<RiskBudget>(K.riskBudget, { parse: parseRiskBudget, default: DEFAULT_RISK_BUDGET, sync: true });
   /** "Show order confirmation": a broker that previews orders shows the order and its preview before sending it. */
   const [showOrderPreview, setShowOrderPreview] = persisted(K.showPreview, { parse: (raw) => raw !== "false", default: true, sync: true });
 
@@ -370,6 +380,8 @@ export const tradingUi = createRoot(() => {
     },
 
     presets,
+    riskBudget,
+    setRiskBudget,
     addPreset(p: Omit<OrderPreset, "id">) {
       const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
       setPresets([...presets(), { ...p, id }]);

@@ -110,6 +110,23 @@ describe("order ticket field types (reference: QQQ at 717.12, TP 75 / SL 25 tick
   const c = { tick: 0.01, decimals: 2, balance: 100_000 };
   const base = draft({ symbol: "NASDAQ:QQQ", qty: "1", limitPrice: "717.12" });
 
+  it("rounds risk-sized volume down to broker steps and respects the maximum", () => {
+    const instrument = { qtyMin: 2, qtyStep: 2, qtyMax: 4, pointValue: 1, fields: [], durations: [], marginRate: null };
+    const d = draft({ orderType: "market", qty: "", qtyType: "riskPct", risk: "1", slOn: true, stopLoss: "98.10" });
+    const resolved = resolveDraft(d, quote, { ...c, pointValue: 1, instrument });
+    expect(resolved.qty).toBe("4");
+    expect(riskValue(resolved, quote, instrument.pointValue)).toBeCloseTo(8, 8);
+    expect(buildTicket(resolved, quote, instrument)).toMatchObject({ qty: 4, stopLoss: 98.1 });
+  });
+
+  it("does not round risk-sized volume up to the broker minimum", () => {
+    const instrument = { qtyMin: 2, qtyStep: 2, qtyMax: 4, pointValue: 1, fields: [], durations: [], marginRate: null };
+    const d = draft({ orderType: "market", qty: "", qtyType: "riskUsd", risk: "1", slOn: true, stopLoss: "98.10" });
+    const resolved = resolveDraft(d, quote, { ...c, pointValue: 1, instrument });
+    expect(resolved.qty).toBe("");
+    expect(buildTicket(resolved, quote, instrument)).toBe("Enter a quantity");
+  });
+
   it("converts an exit price into ticks, % price, money and % balance", () => {
     expect(exitValueIn("ticks", 717.87, 717.12, 1, c)).toBe(75);
     expect(fmtTypeValue("pricePct", exitValueIn("pricePct", 717.87, 717.12, 1, c)!, 2)).toBe("0.10");

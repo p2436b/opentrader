@@ -27,7 +27,7 @@
  * app-wide (trading-prefs.ts).
  */
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, type JSX } from "solid-js";
-import type { Time } from "lightweight-charts";
+import type { MouseEventParams, Time } from "lightweight-charts";
 import { Icon } from "../../../components/Icon";
 import { Tooltip } from "../../../components/Tooltip";
 import { tradingPrefs } from "../../../data/trading/trading-prefs";
@@ -35,7 +35,8 @@ import { tradingAppearance, type TradingAppearance } from "../../header/chart-se
 import { broker, brokerOf, focusPane, tradesOn } from "../../../data/trading/broker";
 import { pluginBroker } from "../../../data/trading/plugin-broker";
 import { ticketQty, tradingUi } from "../../../data/trading/trading-ui";
-import type { TradingOrder, TradingPosition } from "../../../data/trading/types";
+import type { OrderRequest, TradingOrder, TradingPosition } from "../../../data/trading/types";
+import type { TicketDraft } from "../../../data/trading/trading-ui";
 import { cachedSymbolSessions } from "../../../data/session";
 import { confirmCancelOrder, confirmClosePosition } from "../../trading/confirm";
 import { BuySellPresetsButton, placePresetOrder } from "../../trading/OrderPresets";
@@ -44,6 +45,9 @@ import { moveOrder } from "../../trading/order-actions";
 import { canAddOrderBrackets, canMove } from "../../../data/trading/capabilities";
 import { Popover, PopDivider, PopItem } from "../../screener/Popover";
 import { lastAtOrBefore } from "../time-search";
+import { buildTicket, quotePrice, resolveDraft, riskValue } from "../../trading/ticket";
+import { fmtMoney, parsePositive, tickDecimals } from "../../trading/format";
+import { translate } from "../../../i18n/translator";
 import {
   defaultBracket,
   defaultOrderBracket,
@@ -91,6 +95,8 @@ export interface TradingLinesApi {
   TradingLinesLayer: (props: { epoch: number }) => JSX.Element;
   /** Buy / Sell buttons of the chart (under the series legend). */
   TradingButtons: () => JSX.Element;
+  /** Execute the risk tool on this chart, if it is active. */
+  executeRiskTrade: () => boolean;
 }
 
 const DEFAULT_TRADING: TradingAppearance = tradingAppearance(undefined);
@@ -130,6 +136,137 @@ export function createTradingLines(cx: ChartCx): TradingLinesApi {
   /** This chart's Trading settings. */
   const ta = (): TradingAppearance => cx.appearance().trading ?? DEFAULT_TRADING;
   const tick = () => cachedSymbolSessions(cx.props.symbol ?? "")?.mintick ?? broker.quote()?.minTick ?? 0.01;
+  const [riskToolActive, setRiskToolActive] = createSignal(false);
+  const [riskStop, setRiskStop] = createSignal<number | null>(null);
+  const riskTick = () => {
+    const symbol = cx.props.symbol ?? "";
+    const q = broker.quote();
+    const matchingQuote = q?.symbol.toUpperCase() === symbol.toUpperCase() ? q : null;
+    return cachedSymbolSessions(symbol)?.mintick ?? matchingQuote?.minTick ?? null;
+  };
+  const toggleRiskTool = () => {
+    focusPane(paneId);
+    const next = !riskToolActive();
+    setRiskToolActive(next);
+    if (!next) setRiskStop(null);
+  };
+  let riskSymbol = cx.props.symbol;
+  createEffect(() => {
+    const symbol = cx.props.symbol;
+    if (symbol !== riskSymbol) {
+      riskSymbol = symbol;
+      setRiskStop(null);
+    }
+    if (!on()) {
+      setRiskToolActive(false);
+      setRiskStop(null);
+    }
+  });
+  const makeRiskPreview = (): {
+    side: "buy" | "sell" | null;
+    entry: number | null;
+    stop: number;
+    distance: number | null;
+    qty: number | null;
+    moneyRisk: number | null;
+    request: OrderRequest | null;
+    error: string | null;
+  } | null => {
+    const stop = riskStop();
+    if (stop == null) return null;
+    broker.version();
+    const symbol = cx.props.symbol ?? "";
+    if (!symbol) return { side: null, entry: null, stop, distance: null, qty: null, moneyRisk: null, request: null, error: translate("No symbol is selected") };
+    const tradability = broker.tradability();
+    if (!tradability.ok) {
+      return { side: null, entry: null, stop, distance: null, qty: null, moneyRisk: null, request: null, error: tradability.text || tradability.title };
+    }
+    const q0 = broker.quote();
+    const q = q0?.symbol.toUpperCase() === symbol.toUpperCase() ? q0 : null;
+    const tickSize = riskTick();
+    if (tickSize == null || !Number.isFinite(tickSize) || tickSize <= 0) {
+      return { side: null, entry: null, stop, distance: null, qty: null, moneyRisk: null, request: null, error: translate("Tick size is unavailable") };
+    }
+    const quote = q;
+    const reference = q?.last ?? (q?.bid != null && q.ask != null ? (q.bid + q.ask) / 2 : null);
+    if (reference == null || !Number.isFinite(reference)) {
+      return { side: null, entry: null, stop, distance: null, qty: null, moneyRisk: null, request: null, error: translate("Market price is unavailable") };
+    }
+    const side = stop < reference ? "buy" : stop > reference ? "sell" : null;
+    if (!side) return { side: null, entry: null, stop, distance: 0, qty: null, moneyRisk: null, request: null, error: translate("Move the stop away from the market price") };
+    const entry = quotePrice(quote, side);
+    if (entry == null || !Number.isFinite(entry)) {
+      return { side, entry: null, stop, distance: null, qty: null, moneyRisk: null, request: null, error: translate("Market price is unavailable") };
+    }
+    if ((side === "buy" && stop >= entry) || (side === "sell" && stop <= entry)) {
+      return { side, entry, stop, distance: Math.abs(entry - stop), qty: null, moneyRisk: null, request: null, error: translate("Stop loss must be on the protective side of the entry") };
+    }
+    const caps = broker.capabilities(paneId);
+    if (!caps.orderTypes.includes("market") || !caps.brackets) {
+      return { side, entry, stop, distance: Math.abs(entry - stop), qty: null, moneyRisk: null, request: null, error: translate("This broker does not support market orders with a stop loss") };
+    }
+    const budget = tradingUi.riskBudget();
+    const amount = parsePositive(budget.value);
+    const balance = broker.balance();
+    const instrument = broker.instrument(paneId);
+    if (amount == null || (budget.mode === "percent" && !(balance > 0))) {
+      return { side, entry, stop, distance: Math.abs(entry - stop), qty: null, moneyRisk: null, request: null, error: translate("Enter a valid risk budget") };
+    }
+    if (!Number.isFinite(instrument.pointValue) || instrument.pointValue <= 0) {
+      return { side, entry, stop, distance: Math.abs(entry - stop), qty: null, moneyRisk: null, request: null, error: translate("Symbol value data is unavailable") };
+    }
+    const riskDraft: TicketDraft = {
+      symbol,
+      side,
+      orderType: "market" as const,
+      qty: "",
+      limitPrice: "",
+      stopPrice: "",
+      tpOn: false,
+      takeProfit: "",
+      slOn: true,
+      stopLoss: stop.toFixed(tickDecimals(tickSize) ?? 2),
+      editing: null,
+      paneId,
+      qtyType: budget.mode === "percent" ? "riskPct" as const : "riskUsd" as const,
+      risk: budget.value,
+    };
+    const decimals = Math.max(2, tickDecimals(tickSize) ?? 2);
+    const resolved = resolveDraft(riskDraft, quote, {
+      tick: tickSize,
+      decimals,
+      balance,
+      pointValue: instrument.pointValue,
+      instrument,
+    });
+    const qty = parsePositive(resolved.qty);
+    if (qty == null) {
+      return { side, entry, stop, distance: Math.abs(entry - stop), qty: null, moneyRisk: null, request: null, error: translate("Risk budget is below the broker's minimum volume") };
+    }
+    const built = buildTicket(resolved, quote, instrument, { tick: tickSize, rules: caps });
+    if (typeof built === "string") {
+      return { side, entry, stop, distance: Math.abs(entry - stop), qty, moneyRisk: null, request: null, error: built };
+    }
+    const moneyRisk = riskValue(resolved, quote, instrument.pointValue);
+    const maxRisk = budget.mode === "percent" ? balance * amount / 100 : amount;
+    if (moneyRisk == null || moneyRisk > maxRisk + Math.max(1e-8, maxRisk * 1e-10)) {
+      return { side, entry, stop, distance: Math.abs(entry - stop), qty, moneyRisk, request: null, error: translate("Calculated volume would exceed the risk budget") };
+    }
+    return { side, entry, stop, distance: Math.abs(entry - stop), qty, moneyRisk, request: built, error: null };
+  };
+  const riskPriceText = (price: number | null) => price == null ? "—" : fmtPrice(price, tick());
+  const riskQtyText = (qty: number | null) => qty == null ? "—" : fmtQty(qty);
+  const executeRiskTrade = (): boolean => {
+    if (!riskToolActive()) return false;
+    const preview = makeRiskPreview();
+    if (!preview?.request) return true;
+    focusPane(paneId);
+    if (broker.place(preview.request) !== null) {
+      setRiskToolActive(false);
+      setRiskStop(null);
+    }
+    return true;
+  };
   const position = () => (on() && ta().positions ? broker.position(paneId) : null);
   const orders = () => (on() && ta().positions ? broker.orders(paneId) : []);
   const executions = () => (on() && ta().executions ? broker.executions(paneId) : []);
@@ -202,6 +339,34 @@ export function createTradingLines(cx: ChartCx): TradingLinesApi {
         axisLeft,
         axisW: cx.firstAxisWidthOf(axisLeft ? "left" : "right"),
       };
+    });
+    const riskPreview = createMemo(() => {
+      if (!riskToolActive()) return null;
+      return makeRiskPreview();
+    });
+    createEffect(() => {
+      void props.epoch;
+      cx.chartReady();
+      const chart = cx.chart;
+      if (!chart) return;
+      const onMove = (param: MouseEventParams<Time>) => {
+        if (!riskToolActive()) return;
+        const pane = (param as { paneIndex?: number }).paneIndex ?? 0;
+        const tickSize = riskTick();
+        if (!param.point || pane !== cx.mainPane() || tickSize == null || tickSize <= 0 || !cx.series) {
+          setRiskStop(null);
+          return;
+        }
+        const height = cx.chart?.paneSize(cx.mainPane()).height ?? 0;
+        if (param.point.y < 0 || param.point.y > height) {
+          setRiskStop(null);
+          return;
+        }
+        const price = cx.series.coordinateToPrice(param.point.y);
+        setRiskStop(price == null ? null : snapToTick(price as number, tickSize));
+      };
+      chart.subscribeCrosshairMove(onMove);
+      onCleanup(() => chart.unsubscribeCrosshairMove(onMove));
     });
 
     /** y of a price in the layer, null outside the price pane. */
@@ -852,6 +1017,76 @@ export function createTradingLines(cx: ChartCx): TradingLinesApi {
       <Show when={geom()}>
         {(g) => (
           <div class="ot-trd-lines" data-name="trading-lines">
+            <Show when={riskToolActive()}>
+              <div
+                class="ot-trd-risk-card"
+                onPointerDown={(e) => e.stopPropagation()}
+                onMouseDown={stop}
+                onClick={stop}
+              >
+                <Show
+                  when={riskStop() !== null}
+                  fallback={<p class="ot-trd-risk-message">{translate("Move the cursor over the price chart to set a stop loss")}</p>}
+                >
+                  <Show when={riskPreview()}>
+                    {(preview) => (
+                      <>
+                        <div class="ot-trd-risk-heading" classList={{ "is-buy": preview().side === "buy", "is-sell": preview().side === "sell" }}>
+                          {preview().side === "buy" ? translate("Buy") : preview().side === "sell" ? translate("Sell") : translate("Trade preview")}
+                        </div>
+                        <div class="ot-trd-risk-values">
+                          <span>{translate("Entry")}</span><strong>{riskPriceText(preview().entry)}</strong>
+                          <span>{translate("Stop loss")}</span><strong>{riskPriceText(preview().stop)}</strong>
+                          <span>{translate("Distance")}</span><strong>{riskPriceText(preview().distance)}</strong>
+                          <span>{translate("Volume")}</span><strong>{riskQtyText(preview().qty)}</strong>
+                          <span>{translate("Estimated risk")}</span><strong>{preview().moneyRisk == null ? "—" : `${fmtMoney(preview().moneyRisk)} ${broker.currency(paneId)}`}</strong>
+                        </div>
+                        <div class="ot-trd-risk-budget">
+                          <label for={`ot-trd-risk-mode-${paneId}`}>{translate("Risk budget")}</label>
+                          <select
+                            id={`ot-trd-risk-mode-${paneId}`}
+                            value={tradingUi.riskBudget().mode}
+                            onChange={(e) => tradingUi.setRiskBudget({ ...tradingUi.riskBudget(), mode: e.currentTarget.value === "cash" ? "cash" : "percent" })}
+                          >
+                            <option value="percent">{translate("Percent")}</option>
+                            <option value="cash">{broker.currency(paneId)}</option>
+                          </select>
+                          <input
+                            type="text"
+                            inputmode="decimal"
+                            aria-label={translate("Risk budget")}
+                            value={tradingUi.riskBudget().value}
+                            onInput={(e) => tradingUi.setRiskBudget({ ...tradingUi.riskBudget(), value: e.currentTarget.value })}
+                          />
+                          <Show when={tradingUi.riskBudget().mode === "percent"}><span>%</span></Show>
+                        </div>
+                        <Show when={preview().error}>
+                          {(error) => <p class="ot-trd-risk-error">{error()}</p>}
+                        </Show>
+                        <button
+                          type="button"
+                          class="ot-trd-risk-execute"
+                          disabled={!preview().request}
+                          onClick={executeRiskTrade}
+                        >
+                          {preview().side === "buy" ? translate("Buy") : preview().side === "sell" ? translate("Sell") : translate("Execute trade")}
+                        </button>
+                      </>
+                    )}
+                  </Show>
+                </Show>
+              </div>
+              <Show when={riskStop() !== null && yOf(riskStop(), g()) !== null}>
+                <div
+                  class="ot-trd-risk-line"
+                  style={{
+                    left: `${g().plotLeft}px`,
+                    width: `${g().plotRight - g().plotLeft}px`,
+                    top: `${yOf(riskStop(), g())}px`,
+                  }}
+                />
+              </Show>
+            </Show>
             <For each={marks()}>
               {(m) => (
                 <div class="ot-trd-exec" classList={{ "is-sell": m.sell }} style={{ left: `${m.x}px`, top: `${m.y}px`, "--c": m.sell ? SELL_COLOR : BLUE }}>
@@ -1030,29 +1265,42 @@ export function createTradingLines(cx: ChartCx): TradingLinesApi {
       broker.place({ symbol, side, type: "market", qty: ticketQty(), limitPrice: null, stopPrice: null, takeProfit: null, stopLoss: null });
     };
     return (
-      <Show when={on() && ta().buySellButtons && price() !== null}>
+      <Show when={on()}>
         <div class="ot-trd-buysell" data-name="buy-sell-buttons" onMouseDown={stop} onPointerDown={stop}>
-          <Tooltip text="Sell" side="bottom">
-            <button type="button" class="ot-trd-buysell__btn is-sell" data-name="sell-order-button" onClick={() => go("sell")}>
-              <span class="ot-trd-buysell__price">{fmtPrice(quoted()?.bid ?? price()!, tick())}</span>
-              <span class="ot-trd-buysell__title">{preset()?.title ?? "Sell"}</span>
-            </button>
-          </Tooltip>
-          <span class="ot-trd-buysell__mid">
-            <span class="ot-trd-buysell__spread">{(quoted() ? quoted()!.ask - quoted()!.bid : 0).toFixed(decimals())}</span>
-            <Show when={oneClick()}>
-              <QtyPill />
+          <Show when={ta().buySellButtons && price() !== null}>
+            <Tooltip text="Sell" side="bottom">
+              <button type="button" class="ot-trd-buysell__btn is-sell" data-name="sell-order-button" onClick={() => go("sell")}>
+                <span class="ot-trd-buysell__price">{fmtPrice(quoted()?.bid ?? price()!, tick())}</span>
+                <span class="ot-trd-buysell__title">{preset()?.title ?? "Sell"}</span>
+              </button>
+            </Tooltip>
+            <span class="ot-trd-buysell__mid">
+              <span class="ot-trd-buysell__spread">{(quoted() ? quoted()!.ask - quoted()!.bid : 0).toFixed(decimals())}</span>
+              <Show when={oneClick()}>
+                <QtyPill />
+              </Show>
+            </span>
+            <Tooltip text="Buy" side="bottom">
+              <button type="button" class="ot-trd-buysell__btn is-buy" data-name="buy-order-button" onClick={() => go("buy")}>
+                <span class="ot-trd-buysell__price">{fmtPrice(quoted()?.ask ?? price()!, tick())}</span>
+                <span class="ot-trd-buysell__title">{preset()?.title ?? "Buy"}</span>
+              </button>
+            </Tooltip>
+            <Show when={tradingUi.presets().length > 0}>
+              <BuySellPresetsButton />
             </Show>
-          </span>
-          <Tooltip text="Buy" side="bottom">
-            <button type="button" class="ot-trd-buysell__btn is-buy" data-name="buy-order-button" onClick={() => go("buy")}>
-              <span class="ot-trd-buysell__price">{fmtPrice(quoted()?.ask ?? price()!, tick())}</span>
-              <span class="ot-trd-buysell__title">{preset()?.title ?? "Buy"}</span>
+          </Show>
+          <Tooltip text="Risk-based trade" side="bottom">
+            <button
+              type="button"
+              class="ot-trd-buysell__btn ot-trd-risk-toggle"
+              classList={{ "is-active": riskToolActive() }}
+              aria-pressed={riskToolActive()}
+              onClick={toggleRiskTool}
+            >
+              <span class="ot-trd-buysell__title">{translate("Risk")}</span>
             </button>
           </Tooltip>
-          <Show when={tradingUi.presets().length > 0}>
-            <BuySellPresetsButton />
-          </Show>
         </div>
       </Show>
     );
@@ -1060,5 +1308,5 @@ export function createTradingLines(cx: ChartCx): TradingLinesApi {
 
   const stop = (e: Event) => e.stopPropagation();
 
-  return { TradingLinesLayer, TradingButtons };
+  return { TradingLinesLayer, TradingButtons, executeRiskTrade };
 }
