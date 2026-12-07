@@ -10,6 +10,7 @@
 import { createSignal } from "solid-js";
 import * as kv from "./kv";
 import type { BacktestReport } from "../backtester/types";
+import { splitMetrics, type SampleSplit } from "../window/script-lab/sample-split";
 
 export type LabRunMetrics = {
   netProfit: number;
@@ -43,14 +44,23 @@ export type LabRun = {
   metrics: LabRunMetrics;
   /** Equity at evenly spaced bars (at most EQUITY_POINTS), with their times (UNIX ms). */
   equity: { time: number; value: number }[];
+  /** The pinned data was split in and out of sample (#445): the figures of each part. */
+  split?: SampleSplit;
+  /** A run of a batch (#445): a symbol list or an optimisation. */
+  batch?: RunBatch;
   starred?: boolean;
 };
+
+/** The batch a run was part of: its kind and id (the runs of one batch share it). */
+export type RunBatch = { kind: "symbols" | "optimisation"; id: string };
 
 type Stored = { runs: LabRun[]; sources: Record<string, string> };
 
 const KEY = "ot:lab:runs";
-export const MAX_RUNS = 50;
+export const MAX_RUNS = 200;
 const EQUITY_POINTS = 200;
+/** A batch has many runs: fewer equity points each. */
+const BATCH_EQUITY_POINTS = 60;
 const LIVE_REFRESH_MS = 60_000;
 
 function load(): Stored {
@@ -134,11 +144,14 @@ export type RunSetup = {
   pinned: boolean;
   /** Times of the bars it ran on (UNIX seconds): the equity's. */
   barTimes: number[];
+  /** First bar of the out-of-sample part (UNIX seconds), when the pinned data is split. */
+  split?: number;
+  batch?: RunBatch;
 };
 
 /** What identifies a run: the same setup on the same bars is the same run (on live data: whatever the bars). */
 function setupKey(s: RunSetup, sourceHash: string | null, report: BacktestReport): string {
-  const range = s.pinned ? `${report.range.from}-${report.range.to}` : "live";
+  const range = s.pinned ? `${report.range.from}-${report.range.to}${s.split != null ? `@${s.split}` : ""}` : "live";
   return textHash(JSON.stringify([s.studyId, sourceHash, s.inputs, report.properties, s.symbol, s.interval, range]));
 }
 
@@ -147,6 +160,7 @@ export function recordRun(setup: RunSetup, report: BacktestReport, now = Date.no
   const cur = store();
   const sourceHash = setup.source !== null ? textHash(setup.source) : null;
   const key = setupKey(setup, sourceHash, report);
+  const times = setup.barTimes.map((t) => t * 1000);
   const old = cur.runs.find((r) => r.id === key);
   // A live chart runs its strategies again on each new price: its run is kept again once a minute at most.
   if (old && !setup.pinned && now - old.at < LIVE_REFRESH_MS) return old;
@@ -164,7 +178,9 @@ export function recordRun(setup: RunSetup, report: BacktestReport, now = Date.no
     pinned: setup.pinned,
     currency: report.currency,
     metrics: runMetrics(report),
-    equity: sampleEquity(report.equity, setup.barTimes.map((t) => t * 1000)),
+    equity: sampleEquity(report.equity, times, setup.batch ? BATCH_EQUITY_POINTS : EQUITY_POINTS),
+    ...split(setup, report, times),
+    ...(setup.batch ? { batch: setup.batch } : {}),
     ...(old?.starred ? { starred: true } : {}),
   };
   let runs = [run, ...cur.runs.filter((r) => r.id !== key)];
@@ -178,6 +194,12 @@ export function recordRun(setup: RunSetup, report: BacktestReport, now = Date.no
   const sources = sourceHash !== null && setup.source !== null ? { ...cur.sources, [sourceHash]: setup.source } : cur.sources;
   save({ runs, sources });
   return run;
+}
+
+/** The split figures of a run on split pinned data. */
+function split(setup: RunSetup, report: BacktestReport, times: number[]): { split?: SampleSplit } {
+  const s = setup.pinned && setup.split != null ? splitMetrics(report, times, setup.split * 1000) : null;
+  return s ? { split: s } : {};
 }
 
 export function starRun(id: string, starred: boolean): void {

@@ -1029,8 +1029,8 @@ function App() {
       >
         {/* The drawing toolbar, and the tab on its edge that hides and shows it (also the main menu's Drawings panel). */}
         <div class="drawing-toolbar-side">
-        <Show when={drawingPanelVisible()}>
         <DrawingToolbar
+          collapsed={!drawingPanelVisible()}
           armedTool={armedTool()}
           setArmedTool={setArmedTool}
           setArmedGlyph={setArmedGlyph}
@@ -1060,7 +1060,6 @@ function App() {
           syncMode={syncMode()}
           setSyncMode={setSyncMode}
         />
-        </Show>
         <EdgeToggle side="left" open={drawingPanelVisible()} onToggle={toggleDrawingPanel} name="drawing-toolbar-toggle" />
         </div>
         {/* chart-pane — flex column: chart canvas stacked over the bottom bar
@@ -1164,7 +1163,14 @@ function App() {
                 <LabPanel
                   chartId={activePaneState().id}
                   range={lab().range}
-                  onRange={(range) => appTabs.patchTab(activeTab().id, { lab: { ...lab(), range } })}
+                  onRange={(range) => {
+                    // A split outside the new range goes.
+                    const at = lab().split;
+                    const split = range && at !== undefined && at > range.from && at <= range.to ? at : undefined;
+                    appTabs.patchTab(activeTab().id, { lab: { ...lab(), range, split } });
+                  }}
+                  split={lab().range ? lab().split : undefined}
+                  onSplit={(split) => appTabs.patchTab(activeTab().id, { lab: { ...lab(), split } })}
                   intraday={isIntradayInterval(interval())}
                   timeZone={displayTimeZone(timezone().label, timezone().iana, activeFullSymbol() ?? symbol())}
                 />
