@@ -7,6 +7,7 @@ import { Show, createSignal } from "solid-js";
 import { showConfirm } from "../../components/Dialogs";
 import { broker } from "../../data/trading/broker";
 import { pluginBroker } from "../../data/trading/plugin-broker";
+import { tradingPrefs } from "../../data/trading/trading-prefs";
 import { translate } from "../../i18n/translator";
 import type { TradingOrder, TradingPosition } from "../../data/trading/types";
 import { cancelTitle, orderSummary, positionSummary } from "../chart/trading-lines-model";
@@ -67,7 +68,11 @@ export function confirmClosePosition(pos: TradingPosition, onConfirm: () => void
 }
 
 // An order to a live account is confirmed first (#315), whatever sent it: the ticket, the chart, the DOM.
-pluginBroker.setLiveConfirm((text, send) =>
+pluginBroker.setLiveConfirm((text, send) => {
+  if (tradingPrefs.prefs().oneClick) {
+    send();
+    return;
+  }
   showConfirm({
     title: translate("Order on a live account"),
     text,
@@ -75,5 +80,5 @@ pluginBroker.setLiveConfirm((text, send) =>
     cancelText: translate("Cancel"),
     intent: "danger",
     onConfirm: send,
-  }),
-);
+  });
+});

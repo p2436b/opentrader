@@ -27,7 +27,7 @@
  * app-wide (trading-prefs.ts).
  */
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, type JSX } from "solid-js";
-import type { MouseEventParams, Time } from "lightweight-charts";
+import type { Time } from "lightweight-charts";
 import { Icon } from "../../../components/Icon";
 import { Tooltip } from "../../../components/Tooltip";
 import { tradingPrefs } from "../../../data/trading/trading-prefs";
@@ -44,9 +44,6 @@ import { moveOrder } from "../../trading/order-actions";
 import { canAddOrderBrackets, canMove } from "../../../data/trading/capabilities";
 import { Popover, PopDivider, PopItem } from "../../screener/Popover";
 import { lastAtOrBefore } from "../time-search";
-import { buildTicket, quotePrice, resolveDraft, riskValue } from "../../trading/ticket";
-import { fmtMoney, parsePositive, tickDecimals } from "../../trading/format";
-import { translate } from "../../../i18n/translator";
 import {
   defaultBracket,
   defaultOrderBracket,
@@ -72,6 +69,7 @@ import {
   withNewLevel,
 } from "../trading-lines-model";
 import { type ChartCx } from "./context";
+import { createTradeManager } from "./trade-manager";
 
 /** Distance of the chips from the price axis (px). */
 const RIGHT_OFFSET = 64;
@@ -81,7 +79,6 @@ const BLUE = "#2962ff";
 const TP_COLOR = "#089981";
 const SL_COLOR = "#ff9800";
 const SELL_COLOR = "#f23645";
-
 /** A P&L text's colour, over the line's: green in profit, red in loss. */
 const toneClass = (tone: ReturnType<typeof plTone> | undefined) => ({ "is-profit": tone === "profit", "is-loss": tone === "loss" });
 /** The replay broker projects no market order (reference app: none on the
@@ -94,8 +91,6 @@ export interface TradingLinesApi {
   TradingLinesLayer: (props: { epoch: number }) => JSX.Element;
   /** Buy / Sell buttons of the chart (under the series legend). */
   TradingButtons: () => JSX.Element;
-  /** Execute the risk tool on this chart, if it is active. */
-  executeRiskTrade: () => boolean;
 }
 
 const DEFAULT_TRADING: TradingAppearance = tradingAppearance(undefined);
@@ -146,6 +141,8 @@ export function createTradingLines(cx: ChartCx): TradingLinesApi {
   /** Cancel / close: asked first, unless one-click trading is on. */
   const askCancel = (o: TradingOrder, run: () => void) => (oneClick() ? run() : confirmCancelOrder(o, run));
   const askClose = (p: TradingPosition, run: () => void) => (oneClick() ? run() : confirmClosePosition(p, run));
+  /** The trade manager's panel and its click-to-trade modes (trade-manager.tsx). */
+  const { TradeManagerLayer } = createTradeManager(cx, { on, askCancel, askClose });
   /** A line being dragged: its order id and price. */
   const [drag, setDrag] = createSignal<{ id: string; price: number } | null>(null);
 
@@ -209,35 +206,6 @@ export function createTradingLines(cx: ChartCx): TradingLinesApi {
         axisW: cx.firstAxisWidthOf(axisLeft ? "left" : "right"),
       };
     });
-    const riskPreview = createMemo(() => {
-      if (!riskToolActive()) return null;
-      return makeRiskPreview();
-    });
-    createEffect(() => {
-      void props.epoch;
-      cx.chartReady();
-      const chart = cx.chart;
-      if (!chart) return;
-      const onMove = (param: MouseEventParams<Time>) => {
-        if (!riskToolActive()) return;
-        const pane = (param as { paneIndex?: number }).paneIndex ?? 0;
-        const tickSize = riskTick();
-        if (!param.point || pane !== cx.mainPane() || tickSize == null || tickSize <= 0 || !cx.series) {
-          setRiskStop(null);
-          return;
-        }
-        const height = cx.chart?.paneSize(cx.mainPane()).height ?? 0;
-        if (param.point.y < 0 || param.point.y > height) {
-          setRiskStop(null);
-          return;
-        }
-        const price = cx.series.coordinateToPrice(param.point.y);
-        setRiskStop(price == null ? null : snapToTick(price as number, tickSize));
-      };
-      chart.subscribeCrosshairMove(onMove);
-      onCleanup(() => chart.unsubscribeCrosshairMove(onMove));
-    });
-
     /** y of a price in the layer, null outside the price pane. */
     const yOf = (price: number | null, g: Geom): number | null => {
       if (price === null || !cx.series) return null;
@@ -898,76 +866,7 @@ export function createTradingLines(cx: ChartCx): TradingLinesApi {
       <Show when={geom()}>
         {(g) => (
           <div class="ot-trd-lines" data-name="trading-lines">
-            <Show when={riskToolActive()}>
-              <div
-                class="ot-trd-risk-card"
-                onPointerDown={(e) => e.stopPropagation()}
-                onMouseDown={stop}
-                onClick={stop}
-              >
-                <Show
-                  when={riskStop() !== null}
-                  fallback={<p class="ot-trd-risk-message">{translate("Move the cursor over the price chart to set a stop loss")}</p>}
-                >
-                  <Show when={riskPreview()}>
-                    {(preview) => (
-                      <>
-                        <div class="ot-trd-risk-heading" classList={{ "is-buy": preview().side === "buy", "is-sell": preview().side === "sell" }}>
-                          {preview().side === "buy" ? translate("Buy") : preview().side === "sell" ? translate("Sell") : translate("Trade preview")}
-                        </div>
-                        <div class="ot-trd-risk-values">
-                          <span>{translate("Entry")}</span><strong>{riskPriceText(preview().entry)}</strong>
-                          <span>{translate("Stop loss")}</span><strong>{riskPriceText(preview().stop)}</strong>
-                          <span>{translate("Distance")}</span><strong>{riskPriceText(preview().distance)}</strong>
-                          <span>{translate("Volume")}</span><strong>{riskQtyText(preview().qty)}</strong>
-                          <span>{translate("Estimated risk")}</span><strong>{preview().moneyRisk == null ? "—" : `${fmtMoney(preview().moneyRisk)} ${broker.currency(paneId)}`}</strong>
-                        </div>
-                        <div class="ot-trd-risk-budget">
-                          <label for={`ot-trd-risk-mode-${paneId}`}>{translate("Risk budget")}</label>
-                          <select
-                            id={`ot-trd-risk-mode-${paneId}`}
-                            value={tradingUi.riskBudget().mode}
-                            onChange={(e) => tradingUi.setRiskBudget({ ...tradingUi.riskBudget(), mode: e.currentTarget.value === "cash" ? "cash" : "percent" })}
-                          >
-                            <option value="percent">{translate("Percent")}</option>
-                            <option value="cash">{broker.currency(paneId)}</option>
-                          </select>
-                          <input
-                            type="text"
-                            inputmode="decimal"
-                            aria-label={translate("Risk budget")}
-                            value={tradingUi.riskBudget().value}
-                            onInput={(e) => tradingUi.setRiskBudget({ ...tradingUi.riskBudget(), value: e.currentTarget.value })}
-                          />
-                          <Show when={tradingUi.riskBudget().mode === "percent"}><span>%</span></Show>
-                        </div>
-                        <Show when={preview().error}>
-                          {(error) => <p class="ot-trd-risk-error">{error()}</p>}
-                        </Show>
-                        <button
-                          type="button"
-                          class="ot-trd-risk-execute"
-                          disabled={!preview().request}
-                          onClick={executeRiskTrade}
-                        >
-                          {preview().side === "buy" ? translate("Buy") : preview().side === "sell" ? translate("Sell") : translate("Execute trade")}
-                        </button>
-                      </>
-                    )}
-                  </Show>
-                </Show>
-              </div>
-              <Show when={riskStop() !== null && yOf(riskStop(), g()) !== null}>
-                <div
-                  class="ot-trd-risk-line"
-                  style={{
-                    left: `${g().plotLeft}px`,
-                    width: `${g().plotRight - g().plotLeft}px`,
-                    top: `${yOf(riskStop(), g())}px`,
-                  }}
-                />
-              </Show>
-            </Show>
+            <TradeManagerLayer box={g()} epoch={props.epoch} />
             <For each={marks()}>
               {(m) => (
                 <div class="ot-trd-exec" classList={{ "is-sell": m.sell }} style={{ left: `${m.x}px`, top: `${m.y}px`, "--c": m.sell ? SELL_COLOR : BLUE }}>
@@ -1173,17 +1072,6 @@ export function createTradingLines(cx: ChartCx): TradingLinesApi {
               <BuySellPresetsButton />
             </Show>
           </Show>
-          <Tooltip text="Risk-based trade" side="bottom">
-            <button
-              type="button"
-              class="ot-trd-buysell__btn ot-trd-risk-toggle"
-              classList={{ "is-active": riskToolActive() }}
-              aria-pressed={riskToolActive()}
-              onClick={toggleRiskTool}
-            >
-              <span class="ot-trd-buysell__title">{translate("Risk")}</span>
-            </button>
-          </Tooltip>
         </div>
       </Show>
     );
@@ -1191,5 +1079,5 @@ export function createTradingLines(cx: ChartCx): TradingLinesApi {
 
   const stop = (e: Event) => e.stopPropagation();
 
-  return { TradingLinesLayer, TradingButtons, executeRiskTrade };
+  return { TradingLinesLayer, TradingButtons };
 }

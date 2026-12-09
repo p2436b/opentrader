@@ -10,8 +10,6 @@ export type ActiveChartProbe = {
   /** Alt + A: the selected study the alert is on (else the symbol) and the
    *  price under the crosshair while the pointer is over the chart. */
   alertTarget?: () => { indicatorId?: string; compareSymbol?: string; price?: number };
-  /** Execute the chart's risk-based order while its tool is active. */
-  executeRiskTrade?: () => boolean;
 };
 
 let probe: ActiveChartProbe | null = null;

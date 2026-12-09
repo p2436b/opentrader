@@ -47,6 +47,9 @@ export const broker = {
   currency: (paneId?: number | null) => brokerOf(paneId).currency(paneId ?? undefined),
   /** The account's cash: the replay account's capital and net profit, or the broker's balance. */
   balance: () => brokerOf().balance(),
+  /** The account's equity (cash and open profit), what a risk in % of the account is measured on; the replay account
+   *  and a broker that doesn't report it: the balance. */
+  equity: () => (brokerOf() === pluginBroker ? pluginBroker.account()?.account?.equity ?? pluginBroker.balance() : brokerOf().balance()),
   /** The account's free margin (the ticket's "Margin used"); null when the broker doesn't say (the replay account
    *  trades without margin). */
   marginFree: () => (brokerOf() === pluginBroker ? pluginBroker.marginFree() : null),

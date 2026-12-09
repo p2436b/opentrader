@@ -228,8 +228,6 @@ button.ot-trd-chip__part { cursor: pointer; }
 }
 .ot-trd-buysell__btn.is-sell { --c: var(--color-ripe-red-500); --c-hover: var(--color-ripe-red-600); --c-active: var(--color-ripe-red-700); --t: var(--color-ripe-red-50); }
 .ot-trd-buysell__btn.is-buy { --c: var(--color-brand); --c-hover: var(--color-brand-hover); --c-active: var(--color-brand-active); --t: var(--color-ot-blue-50); }
-.ot-trd-risk-toggle { --c: var(--color-cold-gray-700); --c-hover: var(--color-cold-gray-600); --c-active: var(--color-cold-gray-500); --t: var(--color-white); }
-.ot-trd-risk-toggle.is-active { --c: var(--color-brand); --c-hover: var(--color-brand-hover); --c-active: var(--color-brand-active); }
 html.theme-light .ot-trd-buysell__btn { --t: var(--color-white); }
 @media (any-hover: hover) {
   .ot-trd-buysell__btn:hover { background: var(--c-hover); border-color: var(--c-hover); }
@@ -313,21 +311,33 @@ html.theme-light .ot-trd-buysell__presets { border-color: var(--color-cold-gray-
 .ot-trd-buysell__presets.is-active { box-shadow: inset 0 0 0 40px var(--ot-tint-white-10); }
 html.theme-light .ot-trd-buysell__presets.is-active { box-shadow: inset 0 0 0 40px #1317220f; }
 
-/* Cursor-positioned stop and risk preview. */
-.ot-trd-risk-line {
+/* Trade manager (view/trade-manager.tsx): the panel over the chart and the lines of its click-to-trade modes. The
+   panel and the lines sit over the chart: they keep their sides in a right-to-left page. */
+.ot-tm-line {
   position: absolute;
   height: 0;
-  border-top: 1px dashed var(--color-cold-gray-100);
+  border-top: 1px dashed var(--c);
   pointer-events: none;
 }
-.ot-trd-risk-card {
+.ot-tm-line__label {
+  position: absolute;
+  right: 8px;
+  bottom: 2px;
+  display: flex;
+  gap: 5px;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: var(--c);
+  color: #fff;
+  font: 600 11px/16px var(--trd-font);
+  white-space: nowrap;
+}
+.ot-tm-panel {
   position: absolute;
   z-index: 3;
-  top: 8px;
-  right: 8px;
-  width: 224px;
+  width: 248px;
   box-sizing: border-box;
-  padding: 10px;
+  padding: 8px 10px 10px;
   border: 1px solid var(--trd-border);
   border-radius: 6px;
   background: var(--trd-trade-bg);
@@ -336,25 +346,44 @@ html.theme-light .ot-trd-buysell__presets.is-active { box-shadow: inset 0 0 0 40
   font: 12px/1.35 var(--trd-font);
   pointer-events: auto;
 }
-.ot-trd-risk-heading { margin-bottom: 8px; font-weight: 700; text-transform: uppercase; }
-.ot-trd-risk-heading.is-buy { color: var(--trd-buy); }
-.ot-trd-risk-heading.is-sell { color: var(--trd-sell); }
-.ot-trd-risk-values {
+.ot-tm-panel.is-collapsed { width: auto; padding-bottom: 8px; }
+.ot-tm-head { display: flex; align-items: center; gap: 8px; }
+.ot-tm-title { flex: 1 1 auto; font-weight: 700; }
+.ot-tm-icon {
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.ot-tm-icon:hover,
+.ot-tm-presets button:hover,
+.ot-tm-row__btn:hover:not(:disabled) { background: var(--ot-tint-white-10); }
+html.theme-light .ot-tm-icon:hover,
+html.theme-light .ot-tm-presets button:hover,
+html.theme-light .ot-tm-row__btn:hover:not(:disabled) { background: #1317220f; }
+.ot-tm-values {
   display: grid;
   grid-template-columns: 1fr auto;
-  gap: 4px 10px;
+  gap: 3px 10px;
+  margin-top: 8px;
   font-feature-settings: "tnum", "lnum";
 }
-.ot-trd-risk-values strong { text-align: end; font-weight: 600; }
-.ot-trd-risk-budget {
+.ot-tm-values strong { text-align: end; font-weight: 600; }
+.ot-tm-panel .is-profit { color: var(--trd-buy); }
+.ot-tm-panel .is-loss { color: var(--trd-sell); }
+.ot-tm-risk {
   display: grid;
-  grid-template-columns: 1fr auto 60px auto;
+  grid-template-columns: auto 1fr auto auto 44px;
   align-items: center;
   gap: 5px;
   margin-top: 9px;
 }
-.ot-trd-risk-budget select,
-.ot-trd-risk-budget input {
+.ot-tm-risk input,
+.ot-tm-risk select {
   min-width: 0;
   height: 24px;
   box-sizing: border-box;
@@ -364,25 +393,68 @@ html.theme-light .ot-trd-buysell__presets.is-active { box-shadow: inset 0 0 0 40
   color: var(--color-text-primary);
   font: inherit;
 }
-.ot-trd-risk-budget input { width: 60px; padding: 0 4px; text-align: end; }
-.ot-trd-risk-message,
-.ot-trd-risk-error { margin: 0 0 8px; }
-.ot-trd-risk-error { color: var(--trd-sell); }
-.ot-trd-risk-execute {
-  width: 100%;
-  margin-top: 8px;
-  padding: 5px 8px;
-  border: 0;
+.ot-tm-risk input { padding: 0 4px; text-align: end; }
+.ot-tm-presets,
+.ot-tm-actions {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+  margin-top: 6px;
+}
+.ot-tm-actions { grid-template-columns: repeat(3, 1fr); }
+.ot-tm-presets button,
+.ot-tm-actions button {
+  height: 24px;
+  border: 1px solid var(--trd-input-border);
   border-radius: 4px;
-  background: var(--trd-buy);
-  color: var(--color-white);
+  background: none;
+  color: inherit;
   font: inherit;
-  font-weight: 600;
   cursor: pointer;
 }
-.ot-trd-risk-heading.is-sell ~ .ot-trd-risk-execute { background: var(--trd-sell); }
-.ot-trd-risk-execute:disabled { opacity: 0.45; cursor: not-allowed; }
-
+.ot-tm-presets button.is-on { border-color: var(--trd-buy); background: var(--trd-buy); color: #fff; }
+.ot-tm-actions button { border: 0; color: #fff; font-weight: 600; }
+.ot-tm-actions .is-market { background: #00796b; }
+.ot-tm-actions .is-pending { background: #5e35b1; }
+.ot-tm-actions .is-close { background: var(--trd-sell); }
+.ot-tm-actions button.is-on { box-shadow: inset 0 0 0 2px #ff9800; }
+.ot-tm-actions button:disabled { opacity: 0.45; cursor: default; }
+.ot-tm-check { display: flex; align-items: center; gap: 6px; margin-top: 8px; cursor: pointer; }
+.ot-tm-preview { margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--trd-border); }
+.ot-tm-preview__head { display: flex; gap: 5px; font-weight: 700; text-transform: uppercase; }
+.ot-tm-preview__head.is-buy { color: var(--trd-buy); }
+.ot-tm-preview__head.is-sell { color: var(--trd-sell); }
+.ot-tm-preview .ot-tm-values { margin-top: 4px; }
+.ot-tm-error { margin: 6px 0 0; color: var(--trd-sell); }
+.ot-tm-hint { margin: 6px 0 0; color: var(--color-text-secondary); }
+.ot-tm-list { margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--trd-border); }
+.ot-tm-empty,
+.ot-tm-more { margin: 0; color: var(--color-text-secondary); }
+.ot-tm-more { margin-top: 4px; }
+.ot-tm-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  font-feature-settings: "tnum", "lnum";
+}
+.ot-tm-row__side { font-weight: 700; }
+.ot-tm-row.is-buy .ot-tm-row__side { color: var(--trd-buy); }
+.ot-tm-row.is-sell .ot-tm-row__side { color: var(--trd-sell); }
+.ot-tm-row__value { flex: 1 1 auto; text-align: end; }
+.ot-tm-row__btn {
+  min-width: 24px;
+  height: 20px;
+  padding: 0 4px;
+  border: 1px solid var(--trd-input-border);
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  font: 600 11px/1 var(--trd-font);
+  cursor: pointer;
+}
+.ot-tm-row__btn.is-close { color: var(--trd-sell); }
+.ot-tm-row__btn:disabled { opacity: 0.4; cursor: default; }
 /* Price under the pointer in the order ticket's DOM tab: a dashed line. */
 .ot-trd-domline {
   position: absolute;

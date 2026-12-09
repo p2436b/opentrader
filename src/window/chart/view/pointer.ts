@@ -277,9 +277,9 @@ export function createPointer(cx: ChartCx): PointerApi {
     // press through MEASURE_START_EVENT. The press still reaches the chart, so
     // a Shift+drag also pans it while the ruler follows the pointer. Only on
     // the focused pane, when no tool is already armed, not on the Plus button.
-    // Clicks on a drawing go to the overlay, not here.
+    // Ctrl+Shift is reserved for risk trading; drawing clicks still go to the overlay.
     const onShiftMeasure = (e: MouseEvent) => {
-      if (!props.active || props.armedTool || cx.plusPressed || e.button !== 0 || !e.shiftKey) return;
+      if (!props.active || props.armedTool || cx.plusPressed || e.button !== 0 || !e.shiftKey || e.ctrlKey) return;
       emitAppEvent("select-drawing-tool", { toolId: "measure" });
       cx.host.parentElement?.dispatchEvent(new CustomEvent(MEASURE_START_EVENT, { detail: e }));
     };
@@ -288,10 +288,11 @@ export function createPointer(cx: ChartCx): PointerApi {
 
     // Ctrl+double click on an empty pane area → collapse / restore that pane
     // (no source under the cursor, no drawing tool, empty selection). The plain double click (maximize pane)
-    // is not offered here. Only drawings are excluded as sources: a series /
+    // is not offered here. Ctrl+Shift is reserved for risk trading. Only
+    // drawings are excluded as sources: a series /
     // study hit (which would open its settings) is not tested.
     const onCtrlDblClick = (e: MouseEvent) => {
-      if (!(e.ctrlKey || e.metaKey) || props.armedTool) return;
+      if ((!e.ctrlKey && !e.metaKey) || (e.ctrlKey && e.shiftKey) || props.armedTool) return;
       if (props.selectedDrawingId || (props.selectedDrawingIds?.length ?? 0) > 0) return;
       if ((e.target as Element | null)?.closest?.("[data-drawing-id]")) return;
       const g = cx.scaleGeom();

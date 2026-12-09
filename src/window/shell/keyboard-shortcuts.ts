@@ -4,7 +4,6 @@
  * field is focused or a modal dialog already owns the keyboard:
  *   Alt+A         → Create alert;       Ctrl/Cmd+N → new window;
  *   Ctrl/Cmd+S    → Save layout;
- *   Ctrl+Shift+Enter → execute active chart risk order;
  *   Shift+F         → fullscreen;         "/"        → Indicators dialog;
  *   Alt+R/I/L/P   → reset / invert / log / percent scale (focused pane);
  *   Ctrl+Alt+S    → download image;     Ctrl+Shift+S → copy image;
@@ -74,14 +73,6 @@ export function installKeyboardShortcuts(a: ShortcutActions): () => void {
     // Shell hotkeys. They apply whatever holds focus: tab cycling wraps
     // around, Ctrl+1..8 picks tab N, Ctrl+9 the last one.
     if (e.ctrlKey && !e.metaKey && !e.altKey) {
-      if (e.shiftKey && e.code === "Enter") {
-        const tgt = e.target as HTMLElement | null;
-        const typing = !!(tgt && (tgt.tagName === "INPUT" || tgt.tagName === "TEXTAREA" || tgt.isContentEditable || tgt.closest?.(".monaco-editor")));
-        if (!typing && !document.querySelector('[role="dialog"]') && activeChartProbe()?.executeRiskTrade?.()) {
-          e.preventDefault();
-          return;
-        }
-      }
       const list = tabs();
       const cur = list.findIndex((t) => t.id === activeTabId());
       const go = (i: number) => {
