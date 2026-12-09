@@ -4291,6 +4291,7 @@
 "Shown on your profile, under your name: what you trade and how.": "顯示在您的個人檔案中、名稱下方：您交易什麼以及如何交易。",
 "Shown values": "顯示的數值",
 "Shows a project order on the chart before sending a market order": "傳送市價單前在圖表上顯示計劃訂單",
+"Shows the trade manager on this chart: orders sized on a risk budget, placed by clicking on the chart": "在此圖表上顯示交易管理器：依風險預算計算數量的訂單，在圖表上點擊即可下單",
 "Shows the version of each imported package, or that it cannot be loaded": "顯示每個匯入套件的版本，或其無法載入",
 "Shows your trades on the chart in snapshots": "在快照的圖表上顯示您的交易",
 "Side": "方向",

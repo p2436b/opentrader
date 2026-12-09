@@ -5,6 +5,7 @@ describe("Chart settings → Trading", () => {
   it("factory values of the reference app", () => {
     expect(tradingAppearance(undefined)).toEqual({
       buySellButtons: true,
+      tradeManager: false,
       oneClick: false,
       sound: null,
       rejectionOnly: false,

@@ -904,6 +904,8 @@ export type ChartAppearance = {
 export type PlDisplay = 'money' | 'ticks' | 'percent';
 export type TradingAppearance = {
   buySellButtons: boolean;
+  /** The trade manager's panel and click-to-trade modes on this chart. */
+  tradeManager: boolean;
   oneClick: boolean;
   /** Execution sound: null = off; else the sound-bank key and volume 0-1. */
   sound: { key: string; volume: number } | null;
@@ -942,6 +944,7 @@ export function tradingAppearance(d: Draft | undefined): TradingAppearance {
   const marks = T.checked('Execution marks');
   return {
     buySellButtons: T.checked('Buy/sell buttons'),
+    tradeManager: T.checked('Trade manager'),
     oneClick: T.checked('One-click trading'),
     sound: T.checked('Execution sound')
       ? { key: SOUND_KEYS[T.sel('Execution sound type') ?? ''] ?? 'alarm_clock', volume: Math.max(0, Math.min(100, T.slider('Execution sound') ?? 50)) / 100 }

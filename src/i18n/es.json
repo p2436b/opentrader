@@ -3743,6 +3743,7 @@
 "Shown on your profile, under your name: what you trade and how.": "Se muestra en tu perfil, bajo tu nombre: qué operas y cómo.",
 "Shown values": "Valores mostrados",
 "Shows a project order on the chart before sending a market order": "Muestra un borrador de orden en el gráfico antes de enviar una orden de mercado",
+"Shows the trade manager on this chart: orders sized on a risk budget, placed by clicking on the chart": "Muestra el gestor de operaciones en este gráfico: órdenes dimensionadas según un presupuesto de riesgo, colocadas con clics en el gráfico",
 "Shows the version of each imported package, or that it cannot be loaded": "Muestra la versión de cada paquete importado, o que no se puede cargar",
 "Shows your trades on the chart in snapshots": "Muestra tus operaciones en el gráfico en las capturas",
 "Side": "Lado",

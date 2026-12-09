@@ -3743,6 +3743,7 @@
 "Shown on your profile, under your name: what you trade and how.": "プロフィールの名前の下に表示されます：何をどのようにトレードしているか。",
 "Shown values": "表示する値",
 "Shows a project order on the chart before sending a market order": "成行注文を送信する前に、注文のプレビューをチャートに表示します",
+"Shows the trade manager on this chart: orders sized on a risk budget, placed by clicking on the chart": "このチャートにトレードマネージャーを表示：リスク予算に基づく数量の注文を、チャート上のクリックで発注します",
 "Shows the version of each imported package, or that it cannot be loaded": "インポートした各パッケージのバージョン、または読み込めないことを表示します",
 "Shows your trades on the chart in snapshots": "スナップショットのチャートにあなたの取引を表示します",
 "Side": "売買",

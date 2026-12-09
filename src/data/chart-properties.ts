@@ -515,6 +515,8 @@ export const TAB_FORMS: Record<string, FormItem[]> = {
   trading: [
     section('General'),
     row({ id: 'Buy/sell buttons', cb: true, checked: true, label: 'Buy/sell buttons', desc: 'Displays buy and sell buttons directly on the chart' }),
+    // Off by default: the trade manager is turned on on the chart it trades from.
+    row({ cb: true, checked: false, label: 'Trade manager', desc: 'Shows the trade manager on this chart: orders sized on a risk budget, placed by clicking on the chart' }),
     row({ cb: true, checked: false, label: 'One-click trading', help: 'One-click trading', desc: 'Instantly place, edit, cancel orders, or close positions without confirmation' }),
     // Shown for a broker that takes exit levels (#330, reference: after One-click trading, off by default).
     row({ cb: true, checked: false, label: 'Multiple exit levels', desc: 'Allows adding multiple take profit and stop loss levels directly on the chart', exitLevels: true }),

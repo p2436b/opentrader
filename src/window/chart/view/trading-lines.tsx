@@ -141,8 +141,10 @@ export function createTradingLines(cx: ChartCx): TradingLinesApi {
   /** Cancel / close: asked first, unless one-click trading is on. */
   const askCancel = (o: TradingOrder, run: () => void) => (oneClick() ? run() : confirmCancelOrder(o, run));
   const askClose = (p: TradingPosition, run: () => void) => (oneClick() ? run() : confirmClosePosition(p, run));
-  /** The trade manager's panel and its click-to-trade modes (trade-manager.tsx). */
-  const { TradeManagerLayer } = createTradeManager(cx, { on, askCancel, askClose });
+  /** The trade manager's panel and its click-to-trade modes (trade-manager.tsx), on the charts whose Trading
+   *  settings turn it on. */
+  const tradeManagerOn = () => on() && ta().tradeManager;
+  const { TradeManagerLayer } = createTradeManager(cx, { on: tradeManagerOn, askCancel, askClose });
   /** A line being dragged: its order id and price. */
   const [drag, setDrag] = createSignal<{ id: string; price: number } | null>(null);
 
@@ -866,7 +868,9 @@ export function createTradingLines(cx: ChartCx): TradingLinesApi {
       <Show when={geom()}>
         {(g) => (
           <div class="ot-trd-lines" data-name="trading-lines">
-            <TradeManagerLayer box={g()} epoch={props.epoch} />
+            <Show when={tradeManagerOn()}>
+              <TradeManagerLayer box={g()} epoch={props.epoch} />
+            </Show>
             <For each={marks()}>
               {(m) => (
                 <div class="ot-trd-exec" classList={{ "is-sell": m.sell }} style={{ left: `${m.x}px`, top: `${m.y}px`, "--c": m.sell ? SELL_COLOR : BLUE }}>
