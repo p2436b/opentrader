@@ -27,6 +27,7 @@ mod corporate_actions;
 pub mod economics;
 mod filings;
 mod fundamentals;
+mod level1;
 mod market_snapshot;
 mod news;
 mod prior_close;
@@ -35,6 +36,7 @@ mod reference;
 mod search;
 mod segments;
 mod snapshot;
+mod themes;
 mod ticks;
 
 pub use aggs::{fetch_daily_aggs, fetch_minute_aggs, fetch_second_aggs, fetch_second_tail, probe_oldest_bar};
@@ -48,6 +50,7 @@ pub use corporate_actions::{
 pub(crate) use corporate_actions::set_splits_for_test;
 pub use filings::{fetch_filing_text, fetch_filings, Filing, FilingList, FilingQuery, FilingSection, FilingText};
 pub use fundamentals::{fetch_fundamentals, Fundamentals};
+pub use level1::fetch_quote;
 pub use market_snapshot::{fetch_market_snapshot, fetch_market_snapshot_counted, shape_feed_snapshots, ExtHours, FeedSnapshot, MarketRow};
 pub use news::{latest_news, NewsItem};
 pub use quotes::{fetch_snapshots, LiveTick, SnapQuote};
@@ -57,6 +60,10 @@ pub use reference::{
 pub use search::{search_tickers, SymbolSearchResult};
 pub use segments::{fetch_revenue_breakdown, BreakdownGroup, BreakdownMember, BreakdownReport, BreakdownRole, RevenueBreakdown};
 pub use snapshot::{fetch_ticker_snapshot, Snapshot};
+pub use themes::{
+    fetch_theme_company, fetch_themes_index, PriceTheme, ThemeCategory, ThemeCompany, ThemeCompanyRow, ThemeLine, ThemeMarket, ThemeMembership,
+    ThemeMicro, ThemeMoves, ThemePriceLink, ThemeProduct, ThemeReport, ThemeTag, ThemeWeights, ThemesIndex,
+};
 pub use ticks::fetch_ticks;
 
 /// Process-wide memo keyed by `K`, each value stamped with the day it was

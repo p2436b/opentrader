@@ -84,6 +84,8 @@ import { setTimezone, timezone } from "./data/chart-timezone";
 import { createAppTheme, createChartThemeSync } from "./window/shell/app-theme";
 import { createAppTabs } from "./window/shell/app-tabs";
 import { createTabLinkSync } from "./window/shell/tab-link-sync";
+import { ScreenTabView } from "./window/screens/ScreenTabView";
+import type { ScreenCharts } from "./window/screens/screen-charts";
 import { createSavedLayouts } from "./window/shell/saved-layouts";
 import { LayoutNamingDialog, SavedLayoutDialogs } from "./window/shell/SavedLayoutDialogs";
 import { createUndoHistory, type PaneFields } from "./window/shell/undo-history";
@@ -271,7 +273,7 @@ function App() {
   const interval = () => activePaneState().interval;
 
   // ── Tab syncing (colour link) ──────────────────────────────────────────
-  const { broadcastLink, linkTab, unlinkTab, toggleLinkChannel } = createTabLinkSync(appTabs, windowLabel);
+  const { broadcastLink, pushLinkSymbol, linkTab, unlinkTab, toggleLinkChannel } = createTabLinkSync(appTabs, windowLabel);
 
   // Symbol / interval honour the Sync-in-layout toggles: when on, the change
   // mirrors to every pane of the layout instead of just the focused one. Either
@@ -587,6 +589,16 @@ function App() {
         if (iv) broadcastLink("interval", iv);
         if (link.study) void addLinkStudy(link.study, link.inputs ?? {});
       });
+  };
+  /** "Open chart" of a screen tab (Scalping Desk, Themes): the symbol on this window's first chart tab, shown; on a
+   *  new tab when the window has none. */
+  const openSymbolInChartTab = (full: string) => {
+    batch(() => {
+      const chart = appTabs.tabs().find((t) => t.isChart && !t.lab);
+      if (chart) appTabs.activateTab(chart.id);
+      else appTabs.newTab();
+      setSymbol(full);
+    });
   };
   /** The strategy a link adds (a community backtest's "Open in OpenTrader"), its inputs given by id or title, at
    *  once: no confirm points, as the settings are given. */
@@ -904,6 +916,92 @@ function App() {
     onCleanup(offFire);
   });
 
+  /** The drawing panel, the chart tabs' and the screens' charts' (`hotkeys`: the one instance that takes them). */
+  const AppDrawingToolbar = (p: { collapsed: boolean; hotkeys?: boolean }) => (
+    <DrawingToolbar
+      collapsed={p.collapsed}
+      hotkeys={p.hotkeys !== false}
+      armedTool={armedTool()}
+      setArmedTool={setArmedTool}
+      setArmedGlyph={setArmedGlyph}
+      cursorMode={cursorMode()}
+      setCursorMode={setCursorMode}
+      magnet={magnetOn()}
+      setMagnet={setMagnetOn}
+      magnetMode={magnetMode()}
+      setMagnetMode={setMagnetMode}
+      magnetSnapsToIndicators={magnetSnapsToIndicators()}
+      setMagnetSnapsToIndicators={setMagnetSnapsToIndicators}
+      stayMode={stayMode()}
+      setStayMode={setStayMode}
+      hideMode={hideMode()}
+      hidden={{ drawings: hideDrawingsMode(), indicators: indicatorsHidden() }}
+      onToggleHide={toggleHide}
+      lockMode={lockMode()}
+      locked={{ drawings: lockDrawingsMode(), indicators: indicatorsLocked() }}
+      onToggleLock={toggleLock}
+      onRemoveAll={removeAllDrawings}
+      onRemoveIndicators={removeAllIndicators}
+      onRemoveAllObjects={removeAllObjects}
+      alwaysRemoveLocked={alwaysRemoveLocked()}
+      onToggleAlwaysRemoveLocked={toggleAlwaysRemoveLocked}
+      drawingCount={drawings().length}
+      indicatorCount={indicators().length}
+      syncMode={syncMode()}
+      setSyncMode={setSyncMode}
+    />
+  );
+
+  // The charts of a screen tab (the Scalping Desk's chart windows) are the tab's panes, with the chart tabs' tools.
+  const screenCharts: ScreenCharts = {
+    tools: {
+      get theme() { return theme(); },
+      get timeZone() { return timezone().iana; },
+      get timeZoneLabel() { return timezone().label; },
+      chartEdits,
+      drawingStore,
+      get indicatorsHidden() { return indicatorsHidden(); },
+      get indicatorsLocked() { return indicatorsLocked(); },
+      get armedTool() { return armedTool(); },
+      get cursorMode() { return cursorMode(); },
+      get armedGlyph() { return armedGlyph(); },
+      get magnet() { return magnetOn(); },
+      get magnetMode() { return magnetMode(); },
+      get magnetSnapsToIndicators() { return magnetSnapsToIndicators(); },
+      get stayMode() { return stayMode(); },
+      onDisarm: () => setArmedTool(null),
+      get selectedDrawingId() { return selectedDrawingId(); },
+      get selectedDrawingIds() { return selectedDrawingIds(); },
+      setSelectedDrawingId,
+      toggleSelectedDrawing,
+      onChangeSymbol: () => openSymbolSearch(null),
+      onChangeInterval: () => setIntervalDialog({ initVal: interval(), selectOnInit: true }),
+      onSetInterval: setInterval,
+      onChangeCompareSymbol: (tabId, paneIndex, id) => {
+        setCompareTarget({ tabId, paneIndex, id });
+        openSymbolSearch(null);
+      },
+    },
+    Toolbar: (p) => (
+      <HeaderToolbar
+        embed={{ symbolSearch: false, snapshot: false, compare: false }}
+        interval={p.pane.interval}
+        chartType={p.pane.chartType}
+        onChartTypeChange={setChartType}
+        chartTypeAvailable={(id) => chartTypeAllowed(id, isEconomicSymbol(p.pane.symbol), tickCount(p.pane.interval))}
+        onIntervalChange={setInterval}
+        intervalAvailable={(id) => symbolServesResolution(p.pane.symbol, id)}
+        onMenuOpen={openMenuAt}
+        onOpenIndicators={() => {
+          setIndicatorsParent(null);
+          setIndicatorsDialogOpen(true);
+        }}
+      />
+    ),
+    DrawingBar: (p) => <AppDrawingToolbar collapsed={p.collapsed} hotkeys={false} />,
+    update: (tabId, patch) => appTabs.patchTab(tabId, patch),
+  };
+
   return (
     <div class="flex h-full w-full flex-col">
       <Show when={!embed}>
@@ -914,6 +1012,8 @@ function App() {
           onActivate={appTabs.activateTab}
           onClose={appTabs.closeTab}
           onNewTab={appTabs.newTab}
+          onNewLabTab={appTabs.newLabTab}
+          onNewScreenTab={appTabs.newScreenTab}
           onReorder={appTabs.reorderTab}
           onDuplicate={appTabs.duplicateTab}
           onCloseOthers={appTabs.closeOthers}
@@ -935,7 +1035,6 @@ function App() {
         <TabPanelActions
           onOpenAppSettings={() => setAppSettingsTab("general")}
           onNewTab={appTabs.newTab}
-          onNewLabTab={appTabs.newLabTab}
           reopenLabel={reopenLabel()}
           onReopen={() => void appTabs.reopenClosed()}
           themeSetting={themeSetting()}
@@ -951,9 +1050,18 @@ function App() {
           places right to left (ot-panel-row, styles/rtl.css). */}
       {/* An editor tab (#325) shows the editor in place of the layout below (kept mounted). */}
       <editorPlacements.EditorTabView theme={theme()} />
+      {/* A screen tab (Scalping Desk, Themes) shows its view in place of the layout below too. */}
+      <ScreenTabView
+        tab={activeTab()}
+        theme={theme()}
+        onChange={(screen) => appTabs.patchScreen(activeTabId(), screen)}
+        onLinkSymbol={pushLinkSymbol}
+        onOpenChart={openSymbolInChartTab}
+        charts={screenCharts}
+      />
       <div
         class="ot-panel-row flex flex-1 flex-row"
-        style={{ "min-height": 0, "min-width": 0, position: "relative", display: activeTab().editor ? "none" : undefined }}
+        style={{ "min-height": 0, "min-width": 0, position: "relative", display: activeTab().editor || activeTab().screen ? "none" : undefined }}
       >
       <div
         class="flex flex-1 flex-col"
@@ -1029,37 +1137,7 @@ function App() {
       >
         {/* The drawing toolbar, and the tab on its edge that hides and shows it (also the main menu's Drawings panel). */}
         <div class="drawing-toolbar-side">
-        <DrawingToolbar
-          collapsed={!drawingPanelVisible()}
-          armedTool={armedTool()}
-          setArmedTool={setArmedTool}
-          setArmedGlyph={setArmedGlyph}
-          cursorMode={cursorMode()}
-          setCursorMode={setCursorMode}
-          magnet={magnetOn()}
-          setMagnet={setMagnetOn}
-          magnetMode={magnetMode()}
-          setMagnetMode={setMagnetMode}
-          magnetSnapsToIndicators={magnetSnapsToIndicators()}
-          setMagnetSnapsToIndicators={setMagnetSnapsToIndicators}
-          stayMode={stayMode()}
-          setStayMode={setStayMode}
-          hideMode={hideMode()}
-          hidden={{ drawings: hideDrawingsMode(), indicators: indicatorsHidden() }}
-          onToggleHide={toggleHide}
-          lockMode={lockMode()}
-          locked={{ drawings: lockDrawingsMode(), indicators: indicatorsLocked() }}
-          onToggleLock={toggleLock}
-          onRemoveAll={removeAllDrawings}
-          onRemoveIndicators={removeAllIndicators}
-          onRemoveAllObjects={removeAllObjects}
-          alwaysRemoveLocked={alwaysRemoveLocked()}
-          onToggleAlwaysRemoveLocked={toggleAlwaysRemoveLocked}
-          drawingCount={drawings().length}
-          indicatorCount={indicators().length}
-          syncMode={syncMode()}
-          setSyncMode={setSyncMode}
-        />
+        <AppDrawingToolbar collapsed={!drawingPanelVisible()} />
         <EdgeToggle side="left" open={drawingPanelVisible()} onToggle={toggleDrawingPanel} name="drawing-toolbar-toggle" />
         </div>
         {/* chart-pane — flex column: chart canvas stacked over the bottom bar

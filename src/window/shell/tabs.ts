@@ -25,6 +25,7 @@ import { currentStudies } from "../chart/indicators/retired-ids";
 import { revivePaneSizes, type PaneSizes } from "../chart/pane-sizes";
 import { scriptIdOfStudy, withoutDeletedScripts } from "../chart/indicators/script-studies";
 import { COMPARE_COLORS, reviveCompareStyle, type CompareStyleState } from "../chart/compare/compare-style";
+import { reviveScreen, type ScreenTab } from "../screens/screen-tab";
 
 /** A study's persisted overrides — the inputs + plot styles the user set in the
  *  indicator Settings dialog. Keyed by indicator registry id on the pane. */
@@ -255,6 +256,9 @@ export type TabChart = {
   editor?: EditorTabLink;
   /** A Script Lab tab (#444): one chart with the editor beside it, the bar inspector and the development footer. */
   lab?: LabState;
+  /** A screen tab (the Scalping Desk, the Themes browser), not a chart: its view and that view's state
+   *  (window/screens/screen-tab.ts). Its `panes` are a placeholder, never drawn. */
+  screen?: ScreenTab;
 };
 
 /** The chart tab an editor tab is linked to. */
@@ -523,7 +527,11 @@ export function migrateTab(raw: any): TabChart {
   // Hidden charts come back the way a save keeps them: the edited ones only.
   const hiddenPanes = savedHiddenPanes(Array.isArray(raw?.hiddenPanes) ? raw.hiddenPanes.map(revivePane) : undefined);
   const stub: TabChart = { id, layout, activePane, panes, hiddenPanes, numbering: LAYOUT_NUMBERING, isChart, sync };
-  const reconciled = reconcilePanes(stub, layout);
+  // A screen tab's charts are its windows' (screens/screen-charts.ts), not its layout's cells.
+  const screenCharts = !raw?.editor?.chartTab && raw?.screen != null;
+  const reconciled = screenCharts
+    ? { layout, panes, hiddenPanes: undefined, activePane: Math.min(Math.max(0, activePane), panes.length - 1) }
+    : reconcilePanes(stub, layout);
   const link: TabLink | undefined =
     raw?.link && typeof raw.link.color === "string" ? { color: raw.link.color as LinkColor } : undefined;
   // Tabs saved before the channels moved to the group carry their own switches:
@@ -544,10 +552,11 @@ export function migrateTab(raw: any): TabChart {
   const panels = revivePanels(raw?.panels);
   const watchlist = typeof raw?.watchlist === "string" ? raw.watchlist : undefined;
   const editor: EditorTabLink | undefined = typeof raw?.editor?.chartTab === "string" ? { chartTab: raw.editor.chartTab } : undefined;
-  const lab = editor ? undefined : reviveLab(raw?.lab);
+  const screen = editor ? undefined : reviveScreen(raw?.screen);
+  const lab = editor || screen ? undefined : reviveLab(raw?.lab);
   return {
     id,
-    isChart: editor ? false : isChart,
+    isChart: editor || screen ? false : isChart,
     ...reconciled,
     numbering: LAYOUT_NUMBERING,
     sync,
@@ -561,6 +570,7 @@ export function migrateTab(raw: any): TabChart {
     watchlist,
     editor,
     lab,
+    screen,
   };
 }
 

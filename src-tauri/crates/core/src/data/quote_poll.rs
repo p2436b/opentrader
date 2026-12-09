@@ -30,6 +30,7 @@
  */
 use crate::data::live_quotes;
 use crate::data::market_rest::{self, LiveTick};
+use crate::data::provider::entitlements;
 use crate::data::trading_calendar;
 use crate::data::symbol::could_be_ticker;
 use crate::screener::clock::ny_offset_hours;
@@ -99,6 +100,7 @@ async fn run_poller(app: HostRef, mut rx: mpsc::Receiver<SubscribeMsg>) {
                 }
                 for m in burst {
                     p.replay(&m);
+                    p.seed_quotes(&m);
                     p.state.apply(m);
                 }
                 // A ticker not polled yet: poll now so the view populates
@@ -157,7 +159,41 @@ impl Poller {
                     }
                 }
             }
+            SubscribeMsg::SetLevel1 { owner, symbols } => {
+                for symbol in symbols {
+                    let Some(t) = self.last.get(&ticker_of(symbol)) else { continue };
+                    if let Some(e) = trade_tick(symbol, t) {
+                        let _ = e.emit_to(&self.app, owner);
+                    }
+                    if let Some(e) = chart_quote(symbol, t) {
+                        let _ = e.emit_to(&self.app, owner);
+                    }
+                }
+            }
             _ => {}
+        }
+    }
+
+    /// The last quote of the level 1 symbols `msg` adds, read once: a delayed session's stream sends a symbol's bid
+    /// and ask only when they change, which a quiet symbol does not do for minutes (a real-time snapshot carries
+    /// them). Asked only when the stream serves quotes to this session: an older gateway has no such answer.
+    fn seed_quotes(&self, msg: &SubscribeMsg) {
+        let SubscribeMsg::SetLevel1 { symbols, .. } = msg else { return };
+        if crate::data::pass::realtime() || !entitlements::subscribe().borrow().stream_allows(|s| s.quotes) {
+            return;
+        }
+        let known = self.state.level1_symbols();
+        for symbol in symbols.iter().filter(|s| !known.contains(*s) && could_be_ticker(&ticker_of(s))) {
+            let (app, symbol) = (self.app.clone(), symbol.clone());
+            crate::rt::spawn(async move {
+                match market_rest::fetch_quote(&symbol).await {
+                    Ok(Some(q)) => {
+                        let _ = ChartQuote { symbol, time: q.time, bid: q.bid, ask: q.ask, bid_size: q.bid_size, ask_size: q.ask_size, bid_exchange: q.bid_exchange, ask_exchange: q.ask_exchange }.emit(&app);
+                    }
+                    Ok(None) => {}
+                    Err(e) => eprintln!("[quote_poll] last quote of {symbol}: {e:#}"),
+                }
+            });
         }
     }
 
@@ -204,7 +240,10 @@ impl Poller {
                 if let Some(e) = chart_aggregate(symbol, &t) {
                     let _ = e.emit(app);
                 }
-                // A real-time snapshot's last quote: the chart's bid and ask before the stream's next one.
+            }
+            // A real-time snapshot's last quote: the bid and ask of a chart or of a level 1 window before the
+            // stream's next one.
+            for symbol in self.state.quote_symbols_for(&t.ticker) {
                 if let Some(e) = chart_quote(symbol, &t) {
                     let _ = e.emit(app);
                 }
@@ -244,8 +283,17 @@ fn trade_tick(symbol: &str, t: &LiveTick) -> Option<TradeTick> {
 /// A symbol whose trades are streamed takes its intraday bars from them
 /// (`ChartTrade`): its day bar only.
 fn chart_quote(symbol: &str, t: &LiveTick) -> Option<ChartQuote> {
-    let q = t.quote?;
-    Some(ChartQuote { symbol: symbol.to_string(), time: q.time, bid: q.bid, ask: q.ask, bid_size: q.bid_size, ask_size: q.ask_size })
+    let q = t.quote.as_ref()?;
+    Some(ChartQuote {
+        symbol: symbol.to_string(),
+        time: q.time,
+        bid: q.bid,
+        ask: q.ask,
+        bid_size: q.bid_size,
+        ask_size: q.ask_size,
+        bid_exchange: q.bid_exchange.clone(),
+        ask_exchange: q.ask_exchange.clone(),
+    })
 }
 
 fn chart_aggregate(symbol: &str, t: &LiveTick) -> Option<ChartAggregate> {

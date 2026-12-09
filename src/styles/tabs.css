@@ -111,6 +111,12 @@
   line-height: 18px;
   white-space: nowrap;
 }
+/* A tab's mark (editor, Script Lab, screens): a box of the icon's height, centred with the name beside it (inline,
+   the icon would sit on the text's baseline and stand 2 px higher than the name). */
+.tab-title .tab-part-editor {
+  display: inline-flex;
+  align-items: center;
+}
 .tab-title .tab-part-ticker {
   font-weight: 600;
   color: var(--color-content-primary-neutral-bold);
@@ -652,3 +658,23 @@ html.theme-dark .plan-beta-free {
 }
 .switch-view.checked { background-color: var(--color-ot-blue-500); }
 .switch-view.checked .switch-thumb { transform: translateX(12px); }
+
+/* The "+" menu: the kinds of tab. */
+.create-new-tab-button.opened {
+  background-color: var(--color-container-fill-primary-neutral-extra-light);
+}
+.new-tab-menu {
+  position: fixed;
+  z-index: 1000;
+  width: 240px;
+}
+.new-tab-menu-beta {
+  flex: none;
+  padding: 0 6px;
+  border-radius: 4px;
+  background-color: var(--color-tan-orange-500);
+  color: #131722;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+}

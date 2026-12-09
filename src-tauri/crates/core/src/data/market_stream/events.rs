@@ -139,8 +139,9 @@ pub struct LiveTicks {
     pub ticks: Vec<Tick>,
 }
 
-/// The best bid and ask of a charted symbol: the chart's bid and ask lines. From the stream's `quote` channel (a
-/// real-time session's, the newest per 100 ms), a real-time snapshot's last quote, or a data plugin's quote.
+/// The best bid and ask of a charted symbol (the chart's bid and ask lines) or of a level 1 symbol (a Scalping Desk's
+/// windows). From the stream's `quote` channel (the newest per 100 ms), a snapshot's last quote, or a data plugin's
+/// quote.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, specta::Type)]
 #[cfg_attr(feature = "tauri", derive(tauri_specta::Event))]
 #[serde(rename_all = "camelCase")]
@@ -152,6 +153,12 @@ pub struct ChartQuote {
     pub ask: Option<f64>,
     pub bid_size: Option<f64>,
     pub ask_size: Option<f64>,
+    /// Short names of the exchanges holding the best bid and the best ask ("NSDQ", "ARCA"); none when not known
+    /// (a snapshot's quote, a plugin's).
+    #[serde(default)]
+    pub bid_exchange: Option<String>,
+    #[serde(default)]
+    pub ask_exchange: Option<String>,
 }
 
 event!(MarketTier, "market-tier");
@@ -315,7 +322,7 @@ pub(super) fn handle_text(pending: &mut Pending, state: &SubscriptionState, txt:
             }
             "quote" => {
                 if let Some((ticker, quote)) = parse_quote(&m) {
-                    for symbol in state.chart_symbols_for(&ticker) {
+                    for symbol in state.quote_symbols_for(&ticker) {
                         pending.quotes.insert(symbol.clone(), ChartQuote { symbol: symbol.clone(), ..quote.clone() });
                     }
                 }
@@ -362,7 +369,17 @@ fn parse_quote(m: &serde_json::Value) -> Option<(String, ChartQuote)> {
     let ticker = m.get("ticker")?.as_str()?.to_string();
     let num = |k: &str| m.get(k).and_then(|v| v.as_f64()).filter(|v| v.is_finite());
     let price = |k: &str| num(k).filter(|v| *v > 0.0);
-    let quote = ChartQuote { symbol: String::new(), time: num("t").unwrap_or(0.0), bid: price("bid"), ask: price("ask"), bid_size: num("bidSize"), ask_size: num("askSize") };
+    let name = |k: &str| m.get(k).and_then(|v| v.as_str()).filter(|s| !s.is_empty()).map(str::to_string);
+    let quote = ChartQuote {
+        symbol: String::new(),
+        time: num("t").unwrap_or(0.0),
+        bid: price("bid"),
+        ask: price("ask"),
+        bid_size: num("bidSize"),
+        ask_size: num("askSize"),
+        bid_exchange: name("bidExchange"),
+        ask_exchange: name("askExchange"),
+    };
     (quote.bid.is_some() || quote.ask.is_some()).then_some((ticker, quote))
 }
 
@@ -454,10 +471,12 @@ fn parse_trade(m: &serde_json::Value) -> Option<StreamTrade> {
 mod tests {
     #[test]
     fn a_quote_message_gives_its_bid_and_ask() {
-        let m: serde_json::Value = serde_json::from_str(r#"{"type":"quote","ticker":"AAPL","t":1000,"bid":10.5,"bidSize":3,"ask":10.6,"askSize":null}"#).unwrap();
+        let m: serde_json::Value =
+            serde_json::from_str(r#"{"type":"quote","ticker":"AAPL","t":1000,"bid":10.5,"bidSize":3,"ask":10.6,"askSize":null,"bidExchange":"NSDQ","askExchange":null}"#).unwrap();
         let (ticker, q) = super::parse_quote(&m).unwrap();
         assert_eq!(ticker, "AAPL");
         assert_eq!((q.time, q.bid, q.ask, q.bid_size, q.ask_size), (1000.0, Some(10.5), Some(10.6), Some(3.0), None));
+        assert_eq!((q.bid_exchange.as_deref(), q.ask_exchange.as_deref()), (Some("NSDQ"), None));
         assert!(super::parse_quote(&serde_json::json!({"type":"quote","ticker":"AAPL","bid":0,"ask":null})).is_none());
     }
 
