@@ -16,8 +16,9 @@ import type {
 /** The community server; VITE_COMMUNITY_URL points a dev build at a local one. */
 export const COMMUNITY_URL = ((import.meta.env.VITE_COMMUNITY_URL as string | undefined) ?? "https://community.opentrader.markets").replace(/\/+$/, "");
 
-/** The Community tab is shown (VITE_COMMUNITY_ENABLED=0 hides it, e.g. for a self-hosted build). */
-export const COMMUNITY_ENABLED = import.meta.env.VITE_COMMUNITY_ENABLED !== "0";
+/** The Community tab, the sign-in and account sync are there (VITE_COMMUNITY_ENABLED=0 leaves them out, e.g. for a
+ *  self-hosted build). The web version is a demo of the charts: none of them. */
+export const COMMUNITY_ENABLED = import.meta.env.MODE !== "web" && import.meta.env.VITE_COMMUNITY_ENABLED !== "0";
 
 /** General: the posts about no one ticker. */
 export const GENERAL = "c:general";
@@ -180,7 +181,14 @@ export const api = {
   contact: (kind: ContactKind, email: string, url: string, body: string) => request<{ ok: true }>("POST", "/contact", { kind, email, url, body }),
   queue: () => request<{ items: QueueItem[] }>("GET", "/mod/queue"),
   checkStart: () => request<{ url: string }>("POST", "/check/start"),
-  unread: () => request<{ unread: number }>("GET", "/me/unread"),
+  /** The unread count, and the account sync's revision and epoch (data/cloud-sync). */
+  unread: () => request<{ unread: number; sync_rev?: number; sync_epoch?: number }>("GET", "/me/unread"),
+  /** Account sync (data/cloud-sync): the keys written after revision `since`, a batch of changes, the copy deleted. */
+  syncRead: (since: number) =>
+    request<{ rev: number; epoch: number; more: boolean; items: { key: string; rev: number; value: string | null }[] }>("GET", `/sync?since=${since}`),
+  syncWrite: (body: { since: number; epoch: number; changes: { key: string; value: string | null }[] }) =>
+    request<{ rev: number; epoch: number; caught_up: boolean }>("POST", "/sync", body),
+  syncWipe: () => request<{ rev: number; epoch: number }>("DELETE", "/sync"),
   notifications: () => request<{ notifications: Notice[] }>("GET", "/me/notifications"),
   markRead: () => request<{ ok: true }>("POST", "/me/notifications/read"),
   moderators: (id: string) => request<{ moderators: string[] }>("GET", `/communities/${enc(id)}/moderators`),
